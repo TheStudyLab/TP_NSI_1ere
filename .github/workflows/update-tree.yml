@@ -6,7 +6,7 @@ on:
       exclude_dirs:
         description: "Directories to ignore (comma-separated)"
         required: false
-        default: ".git,.github,__pycache__,.pytest_cache,.venv,venv"
+        default: ".git,.github,__pycache__,.pytest_cache,.venv,venv,README.md"
         type: string
       include_hidden:
         description: "Include hidden files and directories (starting with .)"
