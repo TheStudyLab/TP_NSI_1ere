@@ -125,5 +125,4 @@ Les exercices sont organisés par chapitre afin de faciliter leur recherche et l
       - [TP9_EXO_Q5.py](https://github.com/TheStudyLab/TP_NSI_1ere/blob/main/Python/9_Specifications/TP9_EXO_Q5.py)
       - [TP9_EXO_Q6.py](https://github.com/TheStudyLab/TP_NSI_1ere/blob/main/Python/9_Specifications/TP9_EXO_Q6.py)
       - [TP9_EXO_Q7.py](https://github.com/TheStudyLab/TP_NSI_1ere/blob/main/Python/9_Specifications/TP9_EXO_Q7.py)
-  - [README.md](https://github.com/TheStudyLab/TP_NSI_1ere/blob/main/README.md)
 <!-- TREE:END -->
