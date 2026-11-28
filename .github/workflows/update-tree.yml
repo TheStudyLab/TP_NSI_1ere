@@ -1,0 +1,133 @@
+name: Update README Tree
+
+on:
+  workflow_dispatch:
+    inputs:
+      exclude_dirs:
+        description: "Directories to ignore (comma-separated)"
+        required: false
+        default: ".git,.github,__pycache__,.pytest_cache,.venv,venv"
+        type: string
+      include_hidden:
+        description: "Include hidden files and directories (starting with .)"
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: write
+
+jobs:
+  update-tree:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Generate tree and update README.md
+        env:
+          EXCLUDE_DIRS: ${{ inputs.exclude_dirs }}
+          INCLUDE_HIDDEN: ${{ inputs.include_hidden }}
+          REPO_URL: ${{ github.server_url }}/${{ github.repository }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          python3 - <<'EOF'
+          import os
+          import re
+          from pathlib import Path
+          from urllib.parse import quote
+
+          root = Path(".").resolve()
+          readme_path = root / "README.md"
+
+          exclude_dirs = {
+              d.strip()
+              for d in os.environ.get("EXCLUDE_DIRS", "").split(",")
+              if d.strip()
+          }
+          include_hidden = os.environ.get("INCLUDE_HIDDEN", "false").lower() == "true"
+          repo_url = os.environ["REPO_URL"]
+          ref_name = os.environ["REF_NAME"]
+
+          def is_ignored(path: Path) -> bool:
+              name = path.name
+              if name in exclude_dirs:
+                  return True
+              if not include_hidden and name.startswith("."):
+                  return True
+              return False
+
+          def repo_link(rel_posix: str, is_dir: bool) -> str:
+              encoded_path = "/".join(quote(part) for part in rel_posix.split("/"))
+              kind = "tree" if is_dir else "blob"
+              return f"{repo_url}/{kind}/{ref_name}/{encoded_path}"
+
+          def build_tree(directory: Path, depth: int = 0) -> list[str]:
+              entries = [p for p in directory.iterdir() if not is_ignored(p)]
+              # Same order as `tree /F /A`: directories first, then files, alphabetical
+              entries.sort(key=lambda p: (not p.is_dir(), p.name.lower()))
+
+              lines: list[str] = []
+              indent = "  " * depth
+              for entry in entries:
+                  rel_posix = entry.relative_to(root).as_posix()
+                  url = repo_link(rel_posix, entry.is_dir())
+                  if entry.is_dir():
+                      lines.append(f"{indent}- [`{entry.name}/`]({url})")
+                      lines.extend(build_tree(entry, depth + 1))
+                  else:
+                      lines.append(f"{indent}- [{entry.name}]({url})")
+              return lines
+
+          root_link = f"[`{root.name}`]({repo_url}/tree/{ref_name})"
+          tree_lines = [f"- {root_link}"] + [f"  {line}" for line in build_tree(root)]
+          tree_markdown = "\n".join(tree_lines)
+
+          start_marker = "<!-- TREE:START -->"
+          end_marker = "<!-- TREE:END -->"
+          managed_block = f"{start_marker}\n## Repository Tree\n\n{tree_markdown}\n{end_marker}"
+
+          if readme_path.exists():
+              content = readme_path.read_text(encoding="utf-8")
+          else:
+              content = (
+                  "# TP_NSI_1ere\n\n"
+                  "Ce dépôt a pour but de stocker les exercices de TP de NSI en classe de première.\n\n"
+                  "Les exercices sont organisés par chapitre afin de faciliter leur recherche et leur consultation.\n"
+              )
+
+          pattern = re.compile(
+              rf"{re.escape(start_marker)}.*?{re.escape(end_marker)}",
+              flags=re.DOTALL,
+          )
+
+          if pattern.search(content):
+              new_content = pattern.sub(lambda _: managed_block, content, count=1)
+          else:
+              sep = "\n\n" if not content.endswith("\n\n") else ""
+              if content and not content.endswith("\n"):
+                  sep = "\n\n"
+              new_content = f"{content}{sep}{managed_block}\n"
+
+          readme_path.write_text(new_content, encoding="utf-8")
+          EOF
+
+      - name: Commit and push if README.md changed
+        run: |
+          if git diff --quiet README.md; then
+            echo "No changes detected in README.md."
+            exit 0
+          fi
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add README.md
+          git commit -m "docs: update repository tree in README.md"
+          git push
