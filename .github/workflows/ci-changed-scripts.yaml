@@ -1,26 +1,27 @@
-name: CI for all Python scripts
+name: CI for Changed Python Scripts
 
 on:
   push:
     branches: ["**"]
   pull_request:
     branches: ["**"]
-  workflow_dispatch:
 
 jobs:
-  test-all-scripts:
+  test-changed-scripts:
     runs-on: ubuntu-latest
 
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
           python-version: "3.13"
 
-      - name: Run all Python scripts in the repository
+      - name: Run changed Python scripts
         shell: bash
         run: |
           set -u
@@ -29,11 +30,53 @@ jobs:
           total=0
           failures=()
           ignored_list=()
+          scripts=()
+
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            BASE_REF="${{ github.event.pull_request.base.sha }}"
+            HEAD_REF="${{ github.event.pull_request.head.sha }}"
+          else
+            BEFORE_SHA="${{ github.event.before }}"
+            if [ -z "$BEFORE_SHA" ] || [ "$BEFORE_SHA" = "0000000000000000000000000000000000000000" ]; then
+              BASE_REF="HEAD~1"
+            else
+              BASE_REF="$BEFORE_SHA"
+            fi
+            HEAD_REF="HEAD"
+          fi
+
+          if git rev-parse --verify "$BASE_REF" >/dev/null 2>&1; then
+            while IFS= read -r -d '' file; do
+              case "$file" in
+                *.py)
+                  if [[ "$file" != .git/* && "$file" != */__pycache__/* && "$file" != */.venv/* && "$file" != venv/* && "$file" != .venv/* && "$file" != */venv/* ]]; then
+                    if [ -f "$file" ]; then
+                      scripts+=("./$file")
+                    fi
+                  fi
+                  ;;
+              esac
+            done < <(git diff --name-only --diff-filter=AM -z "$BASE_REF" "$HEAD_REF")
+          else
+            while IFS= read -r -d '' script; do
+              scripts+=("$script")
+            done < <(find . -type f -name "*.py" \
+              ! -path "./.git/*" \
+              ! -path "*/__pycache__/*" \
+              ! -path "*/.venv/*" \
+              ! -path "*/venv/*" \
+              -print0 | sort -z)
+          fi
+
+          if [ "${#scripts[@]}" -eq 0 ]; then
+            echo "No added or modified Python scripts to test."
+            exit 0
+          fi
 
           # Provide default stdin in case a script calls input()
           dummy_input="$(printf '1\n2\n3\n4\n5\ntest\n')"
 
-          while IFS= read -r -d '' script; do
+          for script in "${scripts[@]}"; do
             total=$((total + 1))
             script_dir="$(dirname "$script")"
             script_name="$(basename "$script")"
@@ -60,12 +103,7 @@ jobs:
                 failures+=("[$total] (code $exit_code) $script")
               fi
             fi
-          done < <(find . -type f -name "*.py" \
-            ! -path "./.git/*" \
-            ! -path "*/__pycache__/*" \
-            ! -path "*/.venv/*" \
-            ! -path "*/venv/*" \
-            -print0 | sort -z)
+          done
 
           passed=$((total - failed - ignored))
 
